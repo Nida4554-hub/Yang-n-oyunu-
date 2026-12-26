@@ -43,10 +43,11 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #0006}
 <div class="wrap">
 <div class="card">
   <h1>🚒 ORMAN YANGINI MÜDAHALE AĞI</h1>
-  <p class="sub">Strateji Oyunu • Ayrıt Baskın Küme • Hedef: γ'(G) = 4</p>
+  <p class="sub">Strateji Oyunu • Ayrıt Baskın Küme • Hedef: γ'(G) = <span id="goal2"></span></p>
+  <p style="margin-top:10px;font-weight:800">Level <span id="lvNo">1</span>/5 • ⏱️ <span id="time">00:00.0</span></p>
   <div class="hud">
-    <div><small>Seçilen İtfaiye</small><b><span id="nSel">0</span> / Hedef: 4</b></div>
-    <div><small>Kapsanan Yollar</small><b id="nCov">0/13 (%0)</b></div>
+    <div><small>Seçilen İtfaiye</small><b><span id="nSel">0</span> / Hedef: <span id="goal"></span></b></div>
+    <div><small>Kapsanan Yollar</small><b id="nCov">0 (%0)</b></div>
     <div><small>Durum</small><b id="status">Devam Ediyor</b></div>
   </div>
   <div class="bar"><div id="progress"></div></div>
@@ -65,6 +66,14 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #0006}
   <p class="sub">M<sub>2</sub> = <b id="list">{ }</b></p>
 </div>
 </div>
+<div id="start" style="position:fixed;inset:0;background:#000d;display:flex;align-items:center;justify-content:center;padding:16px;z-index:7">
+  <div class="card" style="max-width:420px;text-align:center;line-height:2">
+    <h1>🏁 Yangın Yarışı</h1>
+    <p>5 leveli en kısa sürede bitir! Her level en az ekiple geçilir. İpucu +15 saniye.</p>
+    <input id="who" maxlength="20" placeholder="Adını yaz" style="font-size:16px;padding:10px;border-radius:10px;border:0;margin:8px;width:90%">
+    <button class="amber" onclick="start()">Başla</button>
+  </div>
+</div>
 <div id="toast" hidden></div>
 <div id="modal" hidden>
   <div class="card">
@@ -72,8 +81,9 @@ button:active{transform:translateY(3px);box-shadow:0 1px 0 #0006}
     <p id="winMsg"></p>
     <p class="sub" id="winInfo"></p>
     <div class="btns" style="margin-top:12px">
-      <button class="green" onclick="modal.hidden=true">Haritayı İncele</button>
-      <button class="amber" onclick="reset();modal.hidden=true">Tekrar Oyna</button>
+      <button id="next" class="green" onclick="load(level+1)">Sonraki Level ➡️</button>
+      <button id="look" class="gray" onclick="modal.hidden=true">Haritayı İncele</button>
+      <button id="again" class="amber" onclick="again()">Tekrar Dene</button>
     </div>
   </div>
 </div>
@@ -85,14 +95,48 @@ const NODES=[
  ['Sığla',960,310,'🌳'],['Güney Ardıçlık',860,500,'🌲'],['Karaçam',670,500,'🌲'],['Kayınlık',470,500,'🌳'],
  ['Batı Çamlık',270,500,'🌲'],['Kestanelik',150,390,'🍂'],['Gürgen',150,230,'🌳']
 ].map(([name,x,y,icon],i)=>({id:i+1,name,x,y,icon}));
-const EDGES=['1-2','2-3','3-4','4-5','5-6','6-7','7-8','8-9','9-10','10-11','11-1','2-8','3-7'].map(id=>{const [u,v]=id.split('-').map(Number);return{id,u,v}});
-const BEST=['2-8','10-11','3-7','5-6'];
+const LEVELS=[
+ '1-2 2-3 3-4 4-5 5-6',
+ '1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-2 3-7',
+ '1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-1 2-8 3-7',
+ '1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-1 2-8 3-7 1-9 4-6',
+ '1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 10-11 11-1 2-8 3-7 1-9 4-6 11-2 3-8 5-7'
+];
+let level=0,EDGES=[],USED=[],MIN=0,BEST=[];
+function load(i){
+  level=i;
+  EDGES=LEVELS[i].split(' ').map(id=>{const [u,v]=id.split('-').map(Number);return{id,u,v}});
+  USED=NODES.filter(n=>EDGES.some(e=>e.u===n.id||e.v===n.id));
+  MIN=99;
+  for(let m=1;m<1<<EDGES.length;m++){
+    const pick=EDGES.filter((e,k)=>m>>k&1);
+    if(pick.length>=MIN)continue;
+    const ends=new Set(pick.flatMap(e=>[e.u,e.v]));
+    if(EDGES.every(e=>ends.has(e.u)||ends.has(e.v))){MIN=pick.length;BEST=pick.map(e=>e.id)}
+  }
+  sel.clear();hintId=null;wonAt=null;clearTimeout(hintT);modal.hidden=true;
+  $('goal').textContent=$('goal2').textContent=MIN;
+  $('lvNo').textContent=i+1;
+  coverage();render();
+}
 let sel=new Set(),cov=new Set(),sim=false,hintId=null,hintT,toastT,wonAt=null;
 
 const line=(a,b,color,w,extra='')=>`<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${color}" stroke-width="${w}" stroke-linecap="round" ${extra}/>`;
 const text=(x,y,t,size,fill='#ecfdf5')=>`<text x="${x}" y="${y}" font-size="${size}" font-weight="700" fill="${fill}" text-anchor="middle" dominant-baseline="central">${t}</text>`;
 const box=(x,y,w,h,fill,stroke)=>`<rect x="${x-w/2}" y="${y-h/2}" width="${w}" height="${h}" rx="8" fill="${fill}" stroke="${stroke}" stroke-width="1.5"/>`;
 
+let t0=0,penalty=0,tick,total=null;
+const fmt=ms=>{const d=Math.floor(ms/100);return String(Math.floor(d/600)).padStart(2,'0')+':'+(d%600/10).toFixed(1).padStart(4,'0')};
+const now=()=>Date.now()-t0+penalty;
+function start(){
+  if(!$('who').value.trim())return toast('Önce adını yaz.');
+  load(0);$('start').hidden=true;t0=Date.now();penalty=0;total=null;
+  clearInterval(tick);tick=setInterval(()=>$('time').textContent=fmt(now()),100);
+}
+function again(){
+  if(total===null){reset();modal.hidden=true}
+  else{modal.hidden=true;$('start').hidden=false;$('time').textContent='00:00.0';load(0)}
+}
 function coverage(){
   cov=new Set();
   EDGES.filter(s=>sel.has(s.id)).forEach(s=>EDGES.forEach(o=>{
@@ -116,7 +160,7 @@ function render(){
       +'</g>';
     if(sim&&!s)fx+=c?text(mx,my-22,'💧',16):`<g class="fire">${text(mx,my-24,'🔥',22)}</g>`;
   });
-  NODES.forEach(n=>{
+  USED.forEach(n=>{
     const inc=EDGES.filter(e=>e.u===n.id||e.v===n.id);
     const safe=inc.every(e=>cov.has(e.id));
     const ring=safe?'#34d399':inc.some(e=>sel.has(e.id))?'#f97316':sim?'#ef4444':'#4b5563';
@@ -129,24 +173,35 @@ function render(){
     if(sim&&!safe)fx+=`<g class="fire">${text(n.x+24,n.y-20,'🔥',18)}</g>`;
   });
   $('map').innerHTML=edges+nodes+`<g style="pointer-events:none">${fx}</g>`;
-  const pct=Math.round(cov.size/13*100),list=`{ ${[...sel].sort().join(', ')} }`;
+  const pct=Math.round(cov.size/EDGES.length*100),list=`{ ${[...sel].sort().join(', ')} }`;
   $('nSel').textContent=sel.size;
-  $('nCov').textContent=`${cov.size}/13 (%${pct})`;
+  $('nCov').textContent=`${cov.size}/${EDGES.length} (%${pct})`;
   $('progress').style.width=pct+'%';
-  $('status').textContent=cov.size===13?'Kazandınız!':'Devam Ediyor';
+  $('status').textContent=cov.size===EDGES.length?'Kazandınız!':'Devam Ediyor';
   $('list').textContent=list;
 }
 function toggle(id){
   if(sel.has(id)){sel.delete(id);wonAt=null}else sel.add(id);
   if(hintId===id)hintId=null;
   coverage();render();
-  if(cov.size===13&&wonAt!==sel.size){wonAt=sel.size;setTimeout(win,350)}
+  if(cov.size===EDGES.length&&wonAt!==sel.size){wonAt=sel.size;setTimeout(win,350)}
 }
 function win(){
-  const n=sel.size,best=n<=4;
-  $('winTitle').textContent=best?'🏆 Mükemmel!':'🎉 Tüm Yollar Güvende!';
-  $('winMsg').textContent=best?"Minimum Ayrıt Baskın Küme γ'(G) = 4 ile tüm ormanları kurtardınız!":`Tüm yollar güvende, ancak daha az ekip (4 ekip) ile de başarabilirsin! (Şu an ${n} ekip kullandınız.)`;
-  $('winInfo').textContent=`Ekip: ${n} • Yollar: 13/13 • Hatlar: ${$('list').textContent}`;
+  const n=sel.size,best=n<=MIN,last=level===LEVELS.length-1;
+  $('next').hidden=!best||last;
+  $('winTitle').textContent=best?(last?'🏆 Tüm Levelları Bitirdin!':`🏆 Level ${level+1} Tamam!`):'🎉 Tüm Yollar Güvende!';
+  $('winMsg').textContent=best?`${MIN} ekiple tüm yolları kurtardın!`:`Tüm yollar güvende ama ${MIN} ekiple de olur. (Şu an ${n} ekip.) Tekrar dene!`;
+  $('winInfo').textContent=`Ekip: ${n} • Yollar: ${EDGES.length}/${EDGES.length} • Hatlar: ${$('list').textContent}`;
+  $('look').hidden=best;
+  $('again').hidden=best&&!last;
+  $('again').textContent=best?'Yeni Yarışmacı':'Tekrar Dene';
+  if(best&&last){
+    clearInterval(tick);total=now();$('time').textContent=fmt(total);
+    $('winTitle').textContent='🏆 Bitirdin!';
+    $('winMsg').textContent=`${$('who').value.trim()} — Süren: ${fmt(total)}`;
+    $('winMsg').style.cssText='font-size:24px;font-weight:800;color:#fcd34d';
+    $('winInfo').textContent='Bu ekranı öğretmenine göster.';
+  }else $('winMsg').style.cssText='';
   modal.hidden=false;
 }
 function toast(msg){
@@ -162,8 +217,8 @@ function toggleSim(){
 }
 function hint(){
   const next=BEST.find(id=>!sel.has(id));
-  if(!next)return toast(cov.size===13?'✅ Tüm yollar zaten güvende!':'💡 4 ekip hedefini aşmadan tüm yolları kapsayabilirsiniz.');
-  hintId=next;render();
+  if(!next)return toast(cov.size===EDGES.length?'✅ Tüm yollar zaten güvende!':'💡 Daha az ekiple de kapsayabilirsin.');
+  hintId=next;penalty+=15000;render();
   toast(`💡 İpucu: "${next}" hattına itfaiye konumlandırmayı deneyin!`);
   clearTimeout(hintT);hintT=setTimeout(()=>{hintId=null;render()},4000);
 }
@@ -172,7 +227,7 @@ function reset(){
   coverage();render();
   toast('🔄 Harita temizlendi. Yeni stratejinizi kurabilirsiniz!');
 }
-render();
+load(0);
 </script>
 </body>
 </html>
